@@ -14,7 +14,7 @@ git clone https://github.com/SSSSmallSlimeSmile/whalelife-plugin-chime plugins/c
 
 ## 装之前
 
-- **只支持 Windows**。放音用的是 `SoundPlayer` / WPF `MediaPlayer`，别的系统上插件照样加载，但不出声，`chime_test` 会直接说「只有 Windows 支持」。
+- **平台**：Windows 用 `SoundPlayer` / WPF `MediaPlayer`；Linux 按 `paplay` → `aplay` → `ffplay` → `mpv` 的顺序挑 PATH 里有的来放（wav 与 mp3 都行，mp3 先试 `ffplay`）。一个都没有时插件照样加载，`chime_test` 会说「没找到可用的播放器」。
 - 不需要 Python、不需要网络。
 - 得有一个能出声的默认输出设备。
 
@@ -81,7 +81,7 @@ git clone https://github.com/SSSSmallSlimeSmile/whalelife-plugin-chime plugins/c
 
 - **音频通道依赖系统默认输出设备。** 设备一换（插耳机、HDMI 接管），可能就静音了，而它不会报错
 - **mp3 比 wav 脆弱。** 走 `MediaPlayer`，靠估算时长等待，能转 wav 就转
-- **只在一台 Windows 机器上验证过。** 没有在第二台机器、也没在别的 Windows 版本上跑过
+- **只在一台 Windows 机器上验证过。** 没有在第二台机器、也没在别的 Windows 版本上跑过；Linux 侧只在 WSL（Ubuntu 24.04）验到「找到播放器并 spawn」这一层（容器里没声卡，aplay 报 ALSA 打不开）
 - **长音频会占住通道。** 超过十秒的那一声会把后面的提示音全挡掉。切成每段 1～4 秒的独立短音放进目录随机播
 
 ## 许可

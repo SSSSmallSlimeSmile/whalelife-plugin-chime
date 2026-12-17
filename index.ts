@@ -13,8 +13,9 @@
  *
  * 放音脚本固定，音效路径和时长作为参数递过去，不往命令里拼。
  *
- * 平台：只在 Windows 上出声（SoundPlayer / WPF MediaPlayer）。别的系统上
- * 插件照常加载，chime_test 会明说「这台机器不出声」，不报错也不假装。
+ * 平台：Windows 上用 SoundPlayer / WPF MediaPlayer；Linux 上按顺序找
+ * paplay / aplay / ffplay / mpv 放音。都找不到时插件照常加载，chime_test
+ * 会说明原因，不报错也不假装。
  */
 import type { Context } from "../../core/context.ts";
 import { spawn } from "node:child_process";
@@ -217,12 +218,50 @@ type Launch = { requested: boolean; error?: string; child?: ChildProcess; mode?:
  * hold=true 时保持引用，能等到退出码——用于「测试」按钮，好分清
  * 「已经发出去」和「播放器自己报错」。
  */
+/** PATH 里有没有这个命令（Linux 上挑播放器用）。 */
+function onPath(cmd: string): boolean {
+  for (const dir of (process.env.PATH ?? "").split(process.platform === "win32" ? ";" : ":")) {
+    if (dir && existsSync(join(dir, cmd))) return true;
+  }
+  return false;
+}
+
+/** 非 Windows：按优先级挑一个能用的播放器。wav 先试 paplay，mp3 先试 ffplay。 */
+function posixPlayer(file: string, mode: "wav" | "mp3"): { cmd: string; args: string[] } | null {
+  const cands: [string, string[]][] =
+    mode === "mp3"
+      ? [
+          ["ffplay", ["-nodisp", "-autoexit", "-loglevel", "quiet", file]],
+          ["mpv", ["--no-video", "--really-quiet", file]],
+          ["paplay", [file]],
+        ]
+      : [
+          ["paplay", [file]],
+          ["aplay", ["-q", file]],
+          ["ffplay", ["-nodisp", "-autoexit", "-loglevel", "quiet", file]],
+          ["mpv", ["--no-video", "--really-quiet", file]],
+        ];
+  for (const [cmd, args] of cands) if (onPath(cmd)) return { cmd, args };
+  return null;
+}
+
 function play(path: string, hold = false): Launch {
-  if (!WINDOWS) return { requested: false, error: `当前系统是 ${process.platform}，只有 Windows 能出声` };
+  const present = Boolean(path) && existsSync(path);
+  const mode: "wav" | "mp3" | "beep" = !present ? "beep" : /\.mp3$/i.test(path) ? "mp3" : "wav";
+  if (!WINDOWS) {
+    if (mode === "beep") return { requested: false, error: "音效文件读不到，Linux 上没有系统提示音兜底" };
+    const p = posixPlayer(path, mode);
+    if (!p) return { requested: false, error: "没找到可用的播放器（试过 paplay / aplay / ffplay / mpv）" };
+    try {
+      const child = spawn(p.cmd, p.args, { stdio: ["ignore", "ignore", "pipe"] });
+      if (!hold) child.unref();
+      return { requested: true, child, mode };
+    } catch (error: any) {
+      return { requested: false, error: error?.message ?? String(error) };
+    }
+  }
   const script = scriptPath();
   if (!script) return { requested: false, error: "写不了播放脚本（data 目录不可写）" };
-  const present = Boolean(path) && existsSync(path);
-  const mode = !present ? "beep" : /\.mp3$/i.test(path) ? "mp3" : "wav";
   const seconds = mode === "beep" ? 0 : Math.ceil(audioSeconds(path));
   try {
     const child = spawn(
@@ -284,7 +323,7 @@ function settle(child: ChildProcess | undefined): Promise<{ ok: boolean; code: n
 }
 
 export async function apply(ctx: Context) {
-  if (!WINDOWS) ctx.logger.warn(`提示音：当前系统是 ${process.platform}，只有 Windows 能出声，插件其余部分照常`);
+  if (!WINDOWS) ctx.logger.info("提示音：非 Windows，按 paplay / aplay / ffplay / mpv 找播放器放音");
 
   let saved: Partial<Config> | null = null;
   try {
@@ -345,7 +384,7 @@ export async function apply(ctx: Context) {
     const shot = play(wav);
     if (!shot.requested) {
       trace(cfg.log, `error ${shot.error ?? "spawn-failed"}`);
-      ctx.logger.warn(`提示音没响：${shot.error ?? "起不了 powershell"}`);
+      ctx.logger.warn(`提示音没响：${shot.error ?? "没发出去"}`);
       return;
     }
     LAST_PLAY = now;
@@ -384,7 +423,7 @@ export async function apply(ctx: Context) {
     run: async () => {
       const r = await runTest();
       if (r.ok) return r.detail ?? "已发出提示音";
-      return WINDOWS ? `播放失败：${r.error}` : `播放失败：${process.platform} 上不出声，只有 Windows 支持`;
+      return `播放失败：${r.error}`;
     },
   });
 
