@@ -46,6 +46,14 @@ git clone https://github.com/SSSSmallSlimeSmile/whalelife-plugin-chime plugins/c
 
 支持 wav（`SoundPlayer`）和 mp3（`WPF MediaPlayer`）。mp3 的时长是按文件头算的，VBR 的文件可能提前截断——**建议用 wav**。
 
+## 休眠
+
+插件声明了 `hibernation: true`，并订阅了 `channel/message` / `channel/reply` 两条可唤醒事件：闲置 5 分钟就睡，有消息时自己醒。
+
+睡着时内存是空的，所以「这一轮从什么时候开始」这张表落在 `data/starts.json` 里——`channel/message` 时写一条，`channel/reply` 取出来算耗时再删掉。不落盘的话，一轮超过 5 分钟会在中间睡着，醒来算不出 elapsed，那一声就不响（本机 6075 次播放里有 658 次 elapsed ≥ 300 秒，约 11%）。
+
+`min_seconds`、冷却与各种开关照旧；落到磁盘的只有起点表（不含内容）。
+
 ## 多实例
 
 同一台机器上装两份 WhaleLife（比如日常版和纯净版），两边的提示音**互不排队**：

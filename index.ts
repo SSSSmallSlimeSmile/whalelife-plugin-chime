@@ -132,6 +132,31 @@ function guardSet(seconds: number): void {
   }
 }
 
+const STARTS_PATH = join(DATA, "starts.json");
+
+/** 一轮的起点。插件睡下去再被叫醒，内存就重来了——所以起点的表要落一份在磁盘上。 */
+function loadStarts(): Map<string, number> {
+  const map = new Map<string, number>();
+  try {
+    const raw = JSON.parse(readFileSync(STARTS_PATH, "utf8"));
+    if (raw && typeof raw === "object") {
+      for (const [k, v] of Object.entries(raw)) if (typeof v === "number" && Number.isFinite(v)) map.set(k, v);
+    }
+  } catch {
+    /* 没有或读坏了，就当空表 */
+  }
+  return map;
+}
+
+function saveStarts(map: Map<string, number>): void {
+  if (!ensureDir(DATA)) return;
+  try {
+    writeFileSync(STARTS_PATH, JSON.stringify(Object.fromEntries(map)), "utf8");
+  } catch {
+    /* 写不进去就退回内存态：插件不睡时照旧能响 */
+  }
+}
+
 const prepared = new Set<string>();
 
 function trace(file: string, line: string): void {
@@ -346,7 +371,7 @@ export async function apply(ctx: Context) {
   };
   if (wav && !existsSync(wav)) ctx.logger.warn(`音效文件不存在，回退系统提示音：${wav}`);
 
-  const starts = new Map<string, number>();
+  const starts = loadStarts();
   const sessionOf = (event: any) => String(event?.session ?? event?.channel ?? "?");
   const allowed = (event: any) =>
     !cfg.channels.length || cfg.channels.includes(String(event?.channel ?? ""));
@@ -359,6 +384,7 @@ export async function apply(ctx: Context) {
     if (starts.size > 256) {
       for (const [key, at] of starts) if (now - at > 15 * 60_000) starts.delete(key);
     }
+    saveStarts(starts);
   });
 
   // 回复落盘 = 这一轮结束（不是「对方收到了」）
@@ -369,6 +395,7 @@ export async function apply(ctx: Context) {
     const began = starts.get(key);
     if (began === undefined) return;
     starts.delete(key);
+    saveStarts(starts);
 
     const elapsed = (Date.now() - began) / 1000;
     if (elapsed < Number(cfg.min_seconds)) return;
