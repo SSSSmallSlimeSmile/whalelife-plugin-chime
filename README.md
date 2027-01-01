@@ -1,4 +1,4 @@
-# chime · 提示音
+# <img src="./kan.png" width="64" height="64" align="middle" alt="勘"> chime · 提示音
 
 一轮任务跑完、回复**写进记录**之后，在宿主机上响一声。
 
